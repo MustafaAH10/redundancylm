@@ -1,0 +1,49 @@
+# Final 1,000-step experiment. It changes only the two mechanisms implicated
+# by the previous full run:
+#   1. camel-case/surface matches count as covered for the writer reward;
+#   2. candidates are compared separately inside each document quartile before
+#      the four equal-weight mask-relative advantages are averaged.
+
+base_model: Qwen/Qwen3.5-4B
+steps: 1000
+batch_size: 16
+document_len: 512
+missing_span_len: 24
+num_corruptions: 4
+group_size: 2
+max_redundancy_len: 24
+lora_rank: 32
+redundancy_lr: 1.0e-5
+decoder_lr: 2.0e-5
+decoder_no_redundancy_weight: 0.5
+lambda_init: 0.0
+lambda_max: 0.0
+lambda_warmup_steps: 0
+sampler_refresh_steps: 1
+eval_every: 50
+online_eval_examples: 50
+online_eval_corruptions: 4
+eval_corruptions: 4
+checkpoint_every: 50
+qualitative_every: 10
+seed: 47
+window_mode: random
+eval_examples: 400
+manifest_documents: 1000
+manifest_path: data/eval_manifest.jsonl
+artifacts_dir: artifacts/final_surface_balanced_1000_seed47
+rl_loss: importance_sampling
+normalize_advantages: true
+advantage_epsilon: 1.0e-6
+advantage_clip: 5.0
+reward_delta_clip: 0.5
+writer_reward_mode: uncovered_tokens
+coverage_mode: exact_or_surface
+writer_advantage_mode: mask_relative
+corruption_sampling: quartile
+reward_mask_std_coefficient: 0.0
+redundancy_temperature: 1.0
+redundancy_top_p: 1.0
+redundancy_top_k: -1
+redundancy_sample_retries: 3
+log_all_rollouts_csv: true

@@ -1,0 +1,10 @@
+.env
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+wandb/
+artifacts/**
+!artifacts/.gitkeep
+data/dataset_preview.jsonl
+data/dataset_preview.md
