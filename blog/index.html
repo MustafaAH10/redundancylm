@@ -350,7 +350,7 @@ mask_reward = np.mean(
         <h3>How the writer and decoder learn</h3>
         <div class="algorithm-callout">
           <strong>Writer RL algorithm: GRPO-style group-relative policy gradient using Tinker <code>importance_sampling</code>.</strong>
-          <p>It is <em>not DPO</em>: there is no fixed preference dataset, reference-policy comparison, or pairwise logistic loss. It is <em>not PPO</em>: the probability ratio is not clipped and we do not take several epochs over stale rollouts. The closest concise description is an on-policy, REINFORCE-style update with group-relative advantages and an importance-sampling correction.</p>
+          <p>It is <em>not DPO</em>: there is no fixed preference dataset, reference-policy comparison, or pairwise logistic loss. It is <em>not PPO</em>: the probability ratio is not clipped and we do not take several epochs over stale rollouts. The configured <code>advantage_clip=5</code> clips unusually large centered advantages only; it is not PPO ratio clipping. The closest concise description is an on-policy, REINFORCE-style update with group-relative advantages and an importance-sampling correction.</p>
         </div>
         <p>For each document the writer samples two candidate recovery notes. Both candidates face the same four deletion masks. In the 512/24 run, each candidate’s four mask rewards were averaged and the two candidate rewards were centered. In the later 1024/48 run, candidates were compared separately inside each document quarter and the four centered comparisons were averaged. Ties produce no writer update.</p>
 
