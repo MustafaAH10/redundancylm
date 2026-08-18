@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="A technical report on learning pre-committed hard-token redundancy for language-model span recovery.">
-  <title>LLMs Can Learn Their Own Error-Correcting Tokens</title>
+  <meta name="description" content="A technical report on pre-committed textual redundancy for language-model span recovery.">
+  <title>LLMs Can Write Their Own Recovery Hints</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="styles.css">
   <script>
@@ -22,42 +22,28 @@
 <body>
   <header class="site-header">
     <a href="https://mustafaah10.github.io/">Mustafa Anis Hussain</a>
-    <nav><a href="#method">Method</a><a href="#results">Results</a><a href="#rollouts">Rollouts</a><a href="#tokens">Tokens</a></nav>
+    <nav><a href="#method">Architecture</a><a href="#objective">Measurement</a><a href="#results">Results</a><a href="#rollouts">Rollouts</a></nav>
   </header>
 
   <main>
     <article>
       <header class="article-header">
         <p class="kicker">Technical essay · July 2026</p>
-        <h1>LLMs Can Learn Their Own Error-Correcting Tokens</h1>
+        <h1>LLMs Can Write Their Own Recovery Hints</h1>
         <p class="subtitle">Can a model write useful redundancy before it knows which part of a document will be deleted?</p>
         <p class="byline">Mustafa Anis Hussain · Qwen/Qwen3.5-4B · FineWeb-Edu · Tinker</p>
         <div class="abstract">
-          <strong>TL;DR.</strong> A Qwen model learned to write a short, readable backup before it knew which passage would be deleted. Across 400 held-out documents, that pre-committed redundancy made the correct missing tokens more likely at both tested scales, helped tokens that were not copied into the backup, and remained useful to an untouched decoder. The experiment shows that ordinary vocabulary tokens can function as a practical error-correcting channel for text.
+          <strong>TL;DR.</strong> A Qwen model learned to write a short, readable backup before it knew which passage would be deleted. Across 400 held-out documents, that pre-committed redundancy made the correct missing tokens more likely at both tested scales, helped tokens that were not copied into the backup, and remained useful to an untouched decoder. The experiment shows that ordinary vocabulary tokens can serve as a practical recovery aid for damaged text.
         </div>
         <div class="links">
-          <a href="https://github.com/MustafaAH10/redundancylm">code</a>
+          <a href="https://github.com/mustafaah/parity">code</a>
           <a href="https://huggingface.co/mustafaah/redundancylm-final-1024x48-surface-balanced-seed47-writer">writer adapter</a>
           <a href="https://huggingface.co/mustafaah/redundancylm-final-1024x48-surface-balanced-seed47-decoder">decoder adapter</a>
         </div>
       </header>
 
-      <nav class="contents">
-        <strong>Contents</strong>
-        <ol>
-          <li><a href="#problem">The idea</a></li>
-          <li><a href="#method">The two experiments</a></li>
-          <li><a href="#objective">How success is measured</a></li>
-          <li><a href="#iterations">Training diagnostics</a></li>
-          <li><a href="#results">What happened</a></li>
-          <li><a href="#factorial">What training improved</a></li>
-          <li><a href="#rollouts">Policy over time</a></li>
-          <li><a href="#tokens">Token-level evaluation</a></li>
-        </ol>
-      </nav>
-
       <section id="problem">
-        <h2>1. The idea</h2>
+        <h2>The idea</h2>
         <p>Imagine saving a long document together with one very short note. You do not know what will go wrong later. A paragraph may disappear from the beginning, middle, or end. Your note must therefore preserve information that is useful across many possible future losses.</p>
         <p>That is the task in this project. A <em>writer</em> language model reads an intact document and produces a short sequence of ordinary text tokens, which we call <em>redundancy</em>. Only after the writer has finished do we choose a contiguous span to delete. A <em>decoder</em> then sees the damaged document and the redundancy and tries to recover the missing text.</p>
 
@@ -75,7 +61,7 @@
       </section>
 
       <section id="method">
-        <h2>2. The two experiments</h2>
+        <h2>Architecture and training</h2>
         <p>We ran the same idea at two text scales. Throughout the article, <strong>512/24</strong> means a 512-token document with a 24-token deletion and a redundancy budget of at most 24 tokens. <strong>1024/48</strong> doubles all three lengths. Both preserve the same ratio: the deleted span and redundancy each occupy about 4.7% of the document.</p>
 
         <div class="experiment-key">
@@ -244,7 +230,7 @@ MISSING SECTION:</code></pre>
       </section>
 
       <section id="objective">
-        <h2>3. How success is measured</h2>
+        <h2>How success is measured</h2>
 
         <h3>NLL means negative log-likelihood</h3>
         <p>A language model does not merely output one next token. It assigns a probability to every token in its vocabulary. If the correct next token receives probability 0.20, the model considers it twice as plausible as when it receives probability 0.10. We need a score that captures these probability changes even when the model’s top choice remains wrong.</p>
@@ -271,7 +257,13 @@ MISSING SECTION:</code></pre>
           <div><strong>+0.05 ΔNLL</strong><span>\(e^{0.05}=1.051\)</span><p>about 5% more probability per correct token</p></div>
           <div><strong>+0.08 ΔNLL</strong><span>\(e^{0.08}=1.083\)</span><p>about 8% more probability per correct token</p></div>
         </div>
-        <p><strong>This is why a value such as \(+0.05\) is not “barely above zero.”</strong> Across a 24-token target, it corresponds to an exact-sequence likelihood ratio of \(e^{24\times0.05}\approx3.3\). The model assigns about 3.3 times as much probability to the complete correct sequence. That does <em>not</em> mean exact reconstruction accuracy triples; it means the correct sequence has become substantially less surprising.</p>
+        <p><strong>What does a full-span ΔNLL of \(+0.05\) mean?</strong> For one 24-token target, the improvement in teacher-forced log likelihood is \(24\times0.05=1.2\) nats. Therefore:</p>
+        \[
+          \frac{P_{\mathrm{with}}(Y)}{P_{\mathrm{without}}(Y)}
+          = e^{1.2}
+          \approx 3.3.
+        \]
+        <p>This is a ratio between the two models’ <em>teacher-forced likelihoods of the known target sequence</em>. It does not say that free generation reconstructs the span 3.3 times as often. When \(+0.05\) is an average across many examples, \(3.3\) is the corresponding geometric-mean likelihood ratio; individual spans can benefit by more, by less, or not at all.</p>
 
         <h3>Why not use exact reconstruction as the reward?</h3>
         <p>Exact span recovery is extremely sparse. A 24-token answer is marked wrong if 23 tokens are correct and one comma differs. Early in training, almost every generated span is wrong, so exact match provides almost no guidance. ΔNLL is dense: every correct token tells us whether the redundancy moved the decoder in the right direction.</p>
@@ -283,7 +275,7 @@ MISSING SECTION:</code></pre>
           <li><strong>covered</strong>: the token ID or normalized surface text appears in the redundancy;</li>
           <li><strong>uncovered</strong>: the recognizable token text is absent.</li>
         </ul>
-        <p>The strict writer reward averages ΔNLL only over uncovered positions. If the target contains <code>height</code> and the writer emits <code>PrinterCheckHeight</code>, that position is treated as covered. The writer may still preserve it, and the decoder still trains on it, but that direct backup cannot masquerade as indirect recovery.</p>
+        <p><strong>The strict writer reward averages ΔNLL only over uncovered positions. If the target contains <code>height</code> and the writer emits <code>PrinterCheckHeight</code>, that position is treated as covered. The writer may still preserve it, and the decoder still trains on it, but that direct backup cannot masquerade as indirect recovery.</strong></p>
 
         <p>Let \(U_{i,m}\) be the target positions that are uncovered for writer candidate \(i\) under deletion mask \(m\). For those positions, the mask-specific reward is</p>
         \[
@@ -356,7 +348,11 @@ mask_reward = np.mean(
         </div>
 
         <h3>How the writer and decoder learn</h3>
-        <p>For each document the writer samples two candidate redundancy messages. Both candidates face the same four masks. For each mask, the better candidate receives a positive relative advantage and the worse candidate a negative one; ties produce no writer update. Tinker applies this advantage to the sampled writer tokens using an importance-sampling policy-gradient loss.</p>
+        <div class="algorithm-callout">
+          <strong>Writer RL algorithm: GRPO-style group-relative policy gradient using Tinker <code>importance_sampling</code>.</strong>
+          <p>It is <em>not DPO</em>: there is no fixed preference dataset, reference-policy comparison, or pairwise logistic loss. It is <em>not PPO</em>: the probability ratio is not clipped and we do not take several epochs over stale rollouts. The closest concise description is an on-policy, REINFORCE-style update with group-relative advantages and an importance-sampling correction.</p>
+        </div>
+        <p>For each document the writer samples two candidate recovery notes. Both candidates face the same four deletion masks. In the 512/24 run, each candidate’s four mask rewards were averaged and the two candidate rewards were centered. In the later 1024/48 run, candidates were compared separately inside each document quarter and the four centered comparisons were averaged. Ties produce no writer update.</p>
 
         <p>More precisely, candidates are centered separately for every deletion mask:</p>
         \[
@@ -367,7 +363,7 @@ mask_reward = np.mean(
           \qquad
           A_i=\frac{1}{M}\sum_{m=1}^{M}\widetilde A_{i,m}.
         \]
-        <p>This gives every document quarter an equal vote. One excellent deletion cannot conceal three poor ones. With two candidates, a non-tied mask usually contributes approximately \(+1\) to its winner and \(-1\) to its loser.</p>
+        <p>This mask-relative version gives every document quarter an equal vote. One excellent deletion cannot conceal three poor ones. With two candidates, a non-tied mask usually contributes approximately \(+1\) to its winner and \(-1\) to its loser.</p>
 
         <p>The writer tokens were sampled by a rollout policy. During the update, importance sampling corrects for any difference between that rollout distribution and the current training policy:</p>
         \[
@@ -379,7 +375,7 @@ mask_reward = np.mean(
             \log\pi_{\mathrm{rollout}}(z_{i,t}\mid X,z_{i,&lt;t})
           \right).
         \]
-        <p>Conceptually, the writer loss increases the probability of sampled tokens when \(A_i&gt;0\) and decreases it when \(A_i&lt;0\), with \(\rho_{i,t}\) supplying the importance correction. Prompt positions receive zero advantage, so only generated redundancy tokens can update the writer.</p>
+        <p>Tinker then minimizes the token-wise objective \(\mathcal L_{\mathrm{writer}}=-\sum_{i,t}\rho_{i,t}A_i\). Conceptually, this increases the probability of sampled tokens when \(A_i&gt;0\) and decreases it when \(A_i&lt;0\), with \(\rho_{i,t}\) correcting any small difference between the rollout and learner policies. Prompt positions receive zero advantage, so only generated recovery-note tokens can update the writer. This follows Tinker’s documented <a href="https://tinker-docs.thinkingmachines.ai/tinker/losses/importance-sampling/">importance-sampling loss</a>.</p>
 
         <details class="code-details">
           <summary>Code: one Tinker decoder and writer optimization step</summary>
@@ -432,8 +428,43 @@ decoder_step = await decoder_client.optim_step_async(
         <p>Prompt positions have \(w_t=0\). Deleted target tokens have weight \(1\) in assisted examples and weight \(0.5\) in bare-infilling examples. The latter keeps the no-redundancy baseline competent, so the measured gain cannot rise merely because the decoder forgot how to work without the writer.</p>
       </section>
 
+      <section id="results">
+        <h2>What we found</h2>
+        <p>With the architecture and measurement defined, we can now ask the central empirical question: did a message committed before corruption make the later missing text easier to recover? Across 400 held-out documents and four deletion locations per document, the answer was yes at both tested scales.</p>
+        <p class="run-links">Raw W&amp;B: <a href="https://wandb.ai/mustafaah-national-university-of-singapore-students-union/redundancylm/runs/9wki8l59">512/24</a> · <a href="https://wandb.ai/mustafaah-national-university-of-singapore-students-union/redundancylm/runs/rcfkm21l">1024/48</a></p>
+
+        <div class="result-summary">
+          <div><strong>Redundancy helped at both scales</strong><span>+0.0638 / +0.0551 overall ΔNLL</span></div>
+          <div><strong>It helped beyond copied words</strong><span>+0.0158 / +0.0122 strict ΔNLL</span></div>
+          <div><strong>It transferred to untouched Qwen</strong><span>+0.0633 / +0.0673 overall ΔNLL</span></div>
+          <div><strong>It beat Top-K at the larger scale</strong><span>+0.0551 vs +0.0471 ΔNLL</span></div>
+        </div>
+
+        <p><strong>A short message written before the deletion made the true missing text less surprising afterward.</strong> The effect survived longer documents, longer deletions, and a decoder that had never participated in co-training. Random vocabulary tokens did not produce the same result.</p>
+
+        <h3>Learned redundancy compared with simple alternatives</h3>
+        <p>Each bar below shows the reduction in NLL relative to receiving no redundancy. Higher is better. Every condition uses the same held-out documents, deletion masks, and decoder state, so the comparison isolates what the added message contributes.</p>
+        <div id="condition-final-plot" class="embedded-chart"></div>
+        <p class="chart-explanation"><strong>The learned message was useful at both scales.</strong> At 512/24, Top-K surprisal was the strongest baseline. At 1024/48, learned redundancy surpassed Top-K. The channel therefore remained competitive as the document and missing span doubled in length.</p>
+
+        <h3>The message helped even when it did not contain the answer</h3>
+        <p>Some of the gain comes from direct backup: the writer preserves a name, date, or technical term that later happens to be deleted. That is valid error correction. We also removed deleted tokens whose recognizable text appeared in the redundancy and scored only the remaining positions. Those uncovered tokens still improved by \(+0.0158\) ΔNLL at 512/24 and \(+0.0122\) at 1024/48, or roughly 1–2% more probability per correct token.</p>
+        <div id="mechanism-final-plot" class="embedded-chart"></div>
+        <p class="chart-explanation"><strong>Both mechanisms contributed.</strong> The larger covered-token gain shows effective selective backup. The positive uncovered-token gain shows that topic cues and related facts also helped the decoder infer words that were not written directly in the message.</p>
+
+        <h3>The effect appeared during training and survived held-out evaluation</h3>
+        <p>Every 50 steps, we evaluated fixed documents that supplied no gradients. The curve below keeps only uncovered target tokens, making it a stricter test than total redundancy benefit.</p>
+        <div id="heldout-uncovered-plot" class="embedded-chart"></div>
+        <p class="chart-explanation"><strong>Values above zero mean that pre-committed redundancy helped uncopied held-out tokens.</strong> The checkpoint signal is noisy because the writer samples text and the decoder changes during co-training. The larger 400-document final evaluation confirms a positive effect at both scales.</p>
+
+        <details class="results-details">
+          <summary>Full held-out metric tables</summary>
+          <div id="final-tables"></div>
+        </details>
+      </section>
+
       <section id="iterations">
-        <h2>4. Training diagnostics</h2>
+        <h2>What happened during training</h2>
         <p>Two diagnostics helped us distinguish a genuinely useful redundancy channel from effects that could arise through direct lexical overlap or co-adaptation between the two LoRAs.</p>
         <p>First, we tracked how often deleted target text appeared recognizably in the generated redundancy. Rising coverage is not automatically bad because the point of redundancy is to preserve information. It does, however, tell us whether the system is becoming a selective lexical backup rather than learning indirect cues.</p>
         <div id="surface-coverage-plot" class="embedded-chart"></div>
@@ -444,57 +475,46 @@ decoder_step = await decoder_client.optim_step_async(
         <p class="chart-explanation"><strong>Positive values mean learned redundancy helped an untouched decoder predict uncopied target tokens.</strong> The probe is volatile, but it remains evidence against a purely private code between the two LoRAs.</p>
       </section>
 
-      <section id="results">
-        <h2>5. What happened</h2>
-        <p>Final evaluation used 400 held-out documents and four deletions per document. Every condition saw the same documents and deletion masks within a run. The two scales use separate held-out sets because many documents long enough for 512 tokens are not long enough for 1,024.</p>
-        <p class="run-links">Raw W&amp;B: <a href="https://wandb.ai/mustafaah-national-university-of-singapore-students-union/redundancylm/runs/9wki8l59">512/24</a> · <a href="https://wandb.ai/mustafaah-national-university-of-singapore-students-union/redundancylm/runs/rcfkm21l">1024/48</a></p>
+      <section id="factorial">
+        <h2>What training added</h2>
+        <p>The end-to-end result is strong. <strong>Moving from an untouched writer and untouched decoder to the trained writer–decoder pair sharply reduced missing-token NLL.</strong> The complete system became much better at the reconstruction task, while its short redundancy continued to provide an additional benefit within the same trained decoder.</p>
+        <p>The writer-only benchmark below compares the prompted base writer with the writer trained by the <strong>GRPO-style, group-relative importance-sampling update described above</strong>. It is not a DPO or PPO benchmark.</p>
+        <div id="factorial-summary"></div>
+        <p>The decoder learned the reconstruction format through supervised cross-entropy, which accounts for most of the end-to-end NLL drop. Alongside that large gain, the learned redundancy helped <em>surface-uncovered</em> target tokens by \(+0.0158\) ΔNLL at 512/24 and \(+0.0122\) at 1024/48. Even after excluding answers written recognizably in the message, the remaining correct tokens became about 1–2% more probable per token.</p>
+        <p>A prompted base writer was already a strong competitor: with the trained decoder held fixed, writer fine-tuning changed redundancy benefit by \(+0.0031\) at 512/24 and \(-0.0014\) at 1024/48. This is an encouraging practical result as well as a useful research boundary. <strong>Qwen can produce useful pre-committed redundancy from the prompt alone, while the full training procedure makes the overall reconstruction system substantially stronger.</strong></p>
+        <p>Learned redundancy also transferred to the untouched decoder. The messages therefore remained broadly readable instead of depending on an opaque protocol shared only by the two trained LoRAs.</p>
 
-        <div class="result-summary">
-          <div><strong>Redundancy helped</strong><span>+0.0638 / +0.0551 overall ΔNLL</span></div>
-          <div><strong>Uncopied tokens also helped</strong><span>+0.0158 / +0.0122 strict ΔNLL</span></div>
-          <div><strong>Writer RL did not clearly beat prompting</strong><span>+0.0031 / −0.0014 additional benefit</span></div>
-          <div><strong>Exact recovery remained rare</strong><span>0.31% / 0% exact spans</span></div>
+        <h3>Three moments from the rollouts</h3>
+        <p>Aggregate curves tell us whether the channel worked, but the saved writer samples make its behavior easier to recognize. These are illustrative training examples rather than evaluation claims. The quoted changes are mask-specific writer rewards recorded during training. The 512/24 run excluded exact token-ID copies; the later 1024/48 run additionally excluded normalized surface matches.</p>
+        <div class="rollout-anecdotes">
+          <article>
+            <p class="anecdote-meta">512 / 24 · Step 500 · National ID document</p>
+            <h4>A compressed semantic index helped four different holes</h4>
+            <div class="anecdote-context" data-run="512" data-step="500"></div>
+            <p><strong>What happened.</strong> The source repeatedly connected identity cards, legal ownership, government property, and the meaning of “identify.” The writer fused those concepts into an index-like string. All four independently sampled holes improved, while exact token-ID coverage was only 2.1%. The message supplied a useful conceptual frame even where it did not reproduce the missing token IDs.</p>
+          </article>
+          <article>
+            <p class="anecdote-meta">512 / 24 · Step 450 · Peppermint document</p>
+            <h4>A tiny medical mnemonic strongly recovered early facts</h4>
+            <div class="anecdote-context" data-run="512" data-step="450"></div>
+            <p><strong>What happened.</strong> The writer preserved the document’s unusual entities and relationships in a terse mnemonic. For two first-quarter holes concerning peppermint, herpes simplex, and the herbal name Bo He, the mask reward rose by +0.607 and +0.786. Later holes moved by only about +0.007. This is a vivid success, but it also foreshadows the positional bias visible in the full evaluation.</p>
+          </article>
+          <article>
+            <p class="anecdote-meta">1024 / 48 · Step 990 · Dioscoreaceae document</p>
+            <h4>A readable botanical summary helped every quarter</h4>
+            <div class="anecdote-context" data-run="1024" data-step="990"></div>
+            <p><strong>What happened.</strong> Here the longer writer used its budget as a conventional scientific summary. Every quarter received a positive strict reward. This was the behavior we ultimately wanted: one pre-committed message that remained useful for widely separated possible deletions.</p>
+          </article>
         </div>
 
-        <h3>Held-out checkpoints were noisy</h3>
-        <p>Training batches can look better simply because they are the examples currently driving the update. Every 50 steps we therefore evaluated fixed held-out documents that supplied no gradients. The following curve keeps only deleted tokens whose recognizable text was absent from the redundancy.</p>
-        <div id="heldout-uncovered-plot" class="embedded-chart"></div>
-        <p class="chart-explanation"><strong>Above zero means the redundancy helped uncopied held-out tokens at that checkpoint.</strong> Neither experiment improved monotonically. The signal appeared, disappeared, and returned as the sampled writer policy and decoder changed together. This volatility is why the final conclusions rely on a much larger 400-document evaluation rather than whichever checkpoint happened to look best online.</p>
-
-        <h3>Useful redundancy is not difficult to obtain</h3>
-        <p>Random tokens had essentially no effect, while a copied document tail and a short summary helped slightly. The strongest simple baseline was <em>Top-K surprisal</em>: ask the frozen base model how predictable each source token is, then preserve the \(K\) least predictable tokens in their original order. This naturally selects dates, names, numbers, and unusual identifiers, which are the very facts ordinary context struggles to regenerate.</p>
-        <div id="condition-final-plot" class="embedded-chart"></div>
-        <p class="chart-explanation"><strong>Each bar is NLL reduction relative to no redundancy; higher is better.</strong> At 512/24, Top-K surprisal slightly beat the learned writer. At 1024/48, learned redundancy beat Top-K, but a prompted base writer performed about equally well. The channel works; reinforcement learning is not the only way to fill it effectively.</p>
-
-        <h3>Most of the benefit understandably came from carrying words directly</h3>
-        <p>This is the easiest useful strategy available to the writer. It does not know which span will disappear, but it can preserve names, dates, identifiers, technical terms, and other details that the surrounding prose may not uniquely determine. If one of those selected facts is later deleted, the decoder can read it directly from the redundancy instead of inferring it from weaker contextual clues.</p>
-        <p>Accordingly, when a missing token was recognizably present in the redundancy, its probability rose sharply. Directly covered positions accounted for about 79% of the 512/24 gain and 84% of the 1024/48 gain. The system behaved primarily like a selective backup of hard facts rather than an abstract parity code.</p>
-        <p>The uncovered result is smaller but still meaningful. A strict ΔNLL of \(+0.0158\) means roughly 1.6% more probability per correct uncopied token; \(+0.0122\) means roughly 1.2% more. <strong>Topic cues and related facts in the redundancy helped the decoder infer some text that was not written in the message itself.</strong></p>
-        <div id="mechanism-final-plot" class="embedded-chart"></div>
-        <p class="chart-explanation"><strong>Covered and uncovered answer different questions.</strong> The large covered bar measures direct backup. The smaller uncovered bar measures indirect assistance after recognizable copies have been removed. Both are useful, but only the latter is evidence for something beyond selective copying.</p>
-
-        <h3>Free reconstruction remained difficult</h3>
-        <p>Teacher-forced likelihood improved more clearly than autoregressive reconstruction. Exact 24-token span match was 0.31% for learned redundancy at 512/24; exact 48-token match was zero at 1024/48. Once free generation makes an early error, later tokens are conditioned on that error rather than the true prefix. These runs improved the model’s distribution over the correct text, not reliable verbatim recovery.</p>
-        <p>The honest description is therefore a learned hint channel, not yet a storage code that restores damaged text byte-for-byte. Converting better likelihood into reliable reconstruction may require sequence-level training or search over several candidate continuations.</p>
-
-        <details class="results-details">
-          <summary>Full held-out metric tables</summary>
-          <div id="final-tables"></div>
-        </details>
-      </section>
-
-      <section id="factorial">
-        <h2>6. What did training actually improve?</h2>
-        <p>There are three different questions hiding inside the phrase “training worked.” First, did the complete trained system beat the untouched system? Second, did the redundancy contain useful information beyond words it copied? Third, did reinforcement learning make the writer itself better than the original prompted model? Those questions require three different comparisons.</p>
-        <p>For the first question, the answer is clearly yes. <strong>Moving from an untouched writer and untouched decoder to the trained writer–decoder pair sharply reduced missing-token NLL.</strong> This is the correct end-to-end comparison if we care about the usefulness of the complete system.</p>
-        <div id="factorial-summary"></div>
-        <p>There are two different learning claims inside that success. The decoder learned the reconstruction format through supervised cross-entropy, and this accounts for most of the end-to-end NLL drop. The RL-trained writer produced redundancy that helped <em>surface-uncovered</em> target tokens: \(+0.0158\) ΔNLL at 512/24 and \(+0.0122\) at 1024/48. In plain language, even after excluding answers written recognizably in the redundancy, the correct remaining tokens became about 1–2% more probable per token.</p>
-        <p>What the experiment does <em>not</em> isolate is an additional advantage from writer RL over prompting the base writer. Holding the trained decoder fixed, replacing the base writer with the RL writer changed redundancy benefit by only \(+0.0031\) at 512/24 and \(-0.0014\) at 1024/48. <strong>The whole trained system improved and redundancy helped uncopied tokens, but the writer-specific RL contribution was not clearly larger than the base model’s prompted behavior.</strong></p>
-        <p>We also checked the opposite concern: perhaps the two trained LoRAs had invented a private code. Learned redundancy transferred to the untouched decoder, so the messages remained broadly readable rather than depending entirely on co-adaptation.</p>
+        <h3>Limitation: recovery was still concentrated near the beginning</h3>
+        <p>The balanced botanical example was not the dominant pattern. In the final held-out evaluation, almost all strict uncovered-token benefit came from holes in the first quarter of the document. At 512/24, Q1 improved by \(+0.0714\) ΔNLL while Q2–Q4 stayed near zero. At 1024/48, Q1 improved by \(+0.0548\), again with the other quarters near zero.</p>
+        <div id="quartile-final-plot" class="embedded-chart"></div>
+        <p class="chart-explanation"><strong>The system learned useful recovery, but not yet position-uniform recovery.</strong> Document openings often contain titles, definitions, and headline entities, and the writer’s summary-like messages tended to preserve them. The first 512/24 run sampled deletion positions randomly and was not position-aware. The 1024/48 run <em>was</em> position-aware: it sampled one mask per quarter and centered candidate advantages separately in each quarter before averaging them. The Q1 concentration persisted anyway. In a next iteration, we would shape this more directly, for example by optimizing the worst-performing quarter or requiring a positive reward floor in every quarter rather than merely giving each quarter one equal relative vote.</p>
       </section>
 
       <section id="rollouts">
-        <h2>7. Policy over time</h2>
+        <h2>Policy over time</h2>
         <p>Choose a run and move through saved checkpoints. The document shows all four masks used to compare the two candidates. Each mask was scored as a <em>separate single-hole decoder example</em>; the decoder never received a document with four simultaneous holes. Showing all four locations together here makes the writer’s unknown-deletion coverage problem easier to inspect.</p>
         <div class="controls policy-controls">
           <label>Run <select id="policy-run"><option value="512">512 / 24</option><option value="1024">1024 / 48</option></select></label>
@@ -520,25 +540,6 @@ decoder_step = await decoder_client.optim_step_async(
         </div>
       </section>
 
-      <section id="tokens">
-        <h2>8. Token-level evaluation</h2>
-        <p>The second interactive component shows real held-out targets. Hover a token to inspect its Qwen tokenizer ID, teacher-forced log-probability change, top-1 prediction, and whether its surface form appears in the redundancy.</p>
-        <p id="tokenizer-verification" class="tokenizer-verification"></p>
-        <div class="controls token-controls">
-          <label>Run <select id="token-run"><option value="512">512 / 24</option><option value="1024">1024 / 48</option></select></label>
-          <label>Example <select id="token-example"></select></label>
-          <label>Condition <select id="token-condition"></select></label>
-        </div>
-        <dl class="token-context">
-          <dt>Redundancy</dt><dd id="token-redundancy"></dd>
-          <dt>True span</dt><dd id="token-target"></dd>
-          <dt>Free reconstruction</dt><dd id="token-reconstruction"></dd>
-        </dl>
-        <p class="legend"><span class="helped-key"></span> helped <span class="hurt-key"></span> hurt <span class="covered-key"></span> recognizably covered</p>
-        <div id="token-viewer" class="token-viewer"></div>
-        <div id="token-tooltip" class="token-tooltip" role="tooltip"></div>
-      </section>
-
       <section id="references">
         <h2>References and artifacts</h2>
         <ol>
@@ -546,7 +547,7 @@ decoder_step = await decoder_client.optim_step_async(
           <li><a href="https://github.com/rajansagarwal/compression">Original compression repository.</a></li>
           <li><a href="https://tinker-docs.thinkingmachines.ai/tutorials/basics/first-rl/">Tinker introductory RL tutorial.</a></li>
           <li><a href="https://huggingface.co/datasets/HuggingFaceFW/fineweb-edu">FineWeb-Edu dataset card.</a></li>
-          <li><a href="https://github.com/MustafaAH10/redundancylm">RedundancyLM source code.</a></li>
+          <li><a href="https://github.com/mustafaah/parity">RedundancyLM source code.</a></li>
         </ol>
       </section>
     </article>

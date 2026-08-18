@@ -4,6 +4,26 @@ This note follows the actual code in `run_train.py`. There is no local model
 training loop hidden behind a framework. Tinker owns model execution and optimizer
 state; the repository owns corruption, reward calculation, and experiment logic.
 
+## Which RL algorithm is this?
+
+The writer uses a **GRPO-style group-relative policy gradient with Tinker's
+`importance_sampling` loss**. It is not DPO: preferences are produced online
+from a dense reconstruction reward, not read from a fixed chosen/rejected
+dataset. It is not PPO: the importance ratio is not clipped and each fresh
+rollout batch receives one optimizer step rather than several epochs.
+
+Tinker describes `importance_sampling` as REINFORCE with an off-policy
+correction. This project adds the group-relative baseline: two recovery notes
+for the same document are scored on identical future deletions, and their
+centered rewards become advantages.
+
+The two published runs differ slightly:
+
+| Run | Deletion placement | Copy filter | Candidate advantage |
+|---|---|---|---|
+| 512/24 | four random valid masks | exact token ID | center each candidate's mean four-mask reward |
+| 1024/48 | one mask per document quarter | exact ID or normalized surface match | center candidates separately per mask, then average four votes |
+
 ## 1. Create two LoRAs on one shared base model
 
 ```python
@@ -95,8 +115,8 @@ Positive values mean the redundancy increased the probability of the true tokens
 ## 4. Calculate the reward locally
 
 Tinker returns target-token log probabilities. The repository computes the
-scientific reward. In the final experiments, target positions recognizably present
-in the redundancy are excluded from the writer reward:
+scientific reward. The later 1024/48 experiment excludes target positions whose
+exact token ID or normalized surface form appears in the recovery note:
 
 ```python
 coverage_masks = [
@@ -129,12 +149,14 @@ r_{i,m}=\frac{1}{|U_{i,m}|}
 \left(\ell^+_{i,m,t}-\ell^-_{m,t}\right).
 \]
 
-The same four masks are used for every candidate from one document.
+The same four masks are used for every candidate from one document. The earlier
+512/24 run used the same uncovered-token formula but excluded exact token-ID
+matches only.
 
 ## 5. Turn rewards into group-relative advantages
 
-Candidates are ranked independently inside each deletion mask, then the four
-mask-level results are averaged:
+In the 1024/48 run, candidates are ranked independently inside each deletion
+mask, then the four mask-level results are averaged:
 
 ```python
 advantages, mean_mask_std, degenerate_masks, clipped = (
@@ -158,7 +180,8 @@ A_i=\frac{1}{M}\sum_m\widetilde A_{i,m}.
 \]
 
 Centering means the advantages sum to approximately zero inside a group. A tied
-group correctly produces no writer update.
+group correctly produces no writer update. The 512/24 run instead averaged each
+candidate's four mask rewards first and centered those two scalar rewards.
 
 ## 6. Build the RL datum
 
@@ -228,6 +251,15 @@ Conceptually, importance sampling uses the ratio
 to relate the current writer policy to the policy that sampled the rollout.
 Positive-advantage tokens are reinforced; negative-advantage tokens are
 suppressed.
+
+Tinker's token-wise writer objective is
+
+\[
+\mathcal L_{\mathrm{writer}}
+=-\sum_{i,t}\rho_{i,t}A_i.
+\]
+
+There is no PPO clipping term and no DPO reference-policy log-ratio.
 
 ## What Tinker does and what this repository does
 

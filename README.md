@@ -1,4 +1,4 @@
-# LLMs Can Learn Their Own Error-Correcting Tokens
+# LLMs Can Write Their Own Recovery Hints
 
 Can a language model write a short backup **before** it knows which part of a
 document will be deleted?
@@ -16,8 +16,8 @@ pre-commit information that is useful across many possible future losses.
 > **TL;DR:** Across 400 held-out documents, pre-committed hard-token redundancy
 > made the correct missing tokens more likely at both tested scales. It helped
 > tokens that were not copied into the redundancy and remained useful to an
-> untouched decoder. Ordinary vocabulary tokens can act as a practical
-> error-correcting channel for text.
+> untouched decoder. Ordinary vocabulary tokens can serve as a practical
+> recovery aid for damaged text.
 
 ```mermaid
 flowchart LR
@@ -48,8 +48,15 @@ Most of the gain understandably came from preserving difficult words directly:
 names, dates, identifiers, and technical terms. The smaller positive result on
 uncopied tokens shows that the redundancy also supplied useful indirect context.
 
-The complete interactive report, with training curves, rollout inspection, and
-token-level likelihood changes, lives in [`blog/`](blog/).
+That indirect benefit was strongly position-dependent. Strict uncovered-token
+ΔNLL was concentrated in the first document quarter (`+0.0714` at 512/24 and
+`+0.0548` at 1024/48), while later quarters remained near zero. The longer run
+already sampled one mask per quarter and compared candidates separately per
+quarter, so position-uniform recovery remains an open problem rather than a
+missing control.
+
+The complete interactive report, with training curves, contextual rollout
+inspection, and the positional analysis, lives in [`blog/`](blog/).
 
 ## Critical causal constraint
 
@@ -168,6 +175,13 @@ uv run publish_hf.py \
 optimizer step: creating both LoRAs, sampling redundancy, scoring with and
 without it, computing group-relative advantages, constructing RL datums, and
 calling Tinker's `importance_sampling` loss.
+
+The writer update is **not DPO and not PPO**. It is a GRPO-style online policy
+gradient: sample two recovery notes from the current writer, score them on the
+same future deletions, center their rewards within the document, and pass the
+rollout log-probabilities plus advantages to Tinker's un-clipped
+`importance_sampling` loss. The decoder uses an independent cross-entropy
+update on the exact deleted tokens.
 
 ## Serve the interactive article
 
