@@ -157,8 +157,14 @@ function renderFinalPlots() {
     color: COLORS[key],
     values: [Number(data.runs[key].final.surface_covered_delta), Number(data.runs[key].final.surface_uncovered_delta)],
   })));
+  const quartiles = svgGroupedBars("Strict uncovered-token gain by deletion position", ["Q1", "Q2", "Q3", "Q4"], ["512", "1024"].map((key) => ({
+    label: data.runs[key].short_label,
+    color: COLORS[key],
+    values: data.runs[key].final.quartiles.map(Number),
+  })));
   $("#condition-final-plot").innerHTML = conditions;
   $("#mechanism-final-plot").innerHTML = mechanism;
+  $("#quartile-final-plot").innerHTML = quartiles;
 }
 
 function renderFinalTables() {
@@ -194,6 +200,30 @@ function renderFactorialSummary() {
       <thead><tr><th>Scale</th><th>Whole system: base/base → trained/trained</th><th>Redundancy benefit on uncovered tokens</th><th>Extra benefit from writer RL alone</th></tr></thead>
       <tbody>${rows}</tbody>
     </table>`;
+}
+
+function renderAnecdotes() {
+  $$(".anecdote-context").forEach((target) => {
+    const run = data.runs[target.dataset.run];
+    const row = run?.rollouts.find((item) => Number(item.step) === Number(target.dataset.step));
+    if (!row) {
+      target.textContent = "Saved rollout unavailable.";
+      return;
+    }
+    const candidate = row.candidates.reduce((best, item) => (
+      Number(item.reward) > Number(best.reward) ? item : best
+    ));
+    const deleted = row.masks.map((mask) => `<li><strong>Q${mask.quartile}</strong><span>${escapeHtml(mask.target)}</span></li>`).join("");
+    const effects = candidate.mask_deltas.map((value, index) => `<span class="anecdote-effect ${value > 0 ? "positive" : value < 0 ? "negative" : ""}">Q${row.masks[index]?.quartile ?? "?"}: ${number(value, 3, true)}</span>`).join("");
+    target.innerHTML = `<table class="anecdote-table">
+      <tbody>
+        <tr><th>Document</th><td><pre>${escapeHtml(row.document)}</pre></td></tr>
+        <tr><th>Deleted spans</th><td><ol>${deleted}</ol></td></tr>
+        <tr><th>Recovery note</th><td><pre>${escapeHtml(candidate.text)}</pre></td></tr>
+        <tr><th>Mask reward</th><td><div class="anecdote-effects">${effects}</div></td></tr>
+      </tbody>
+    </table>`;
+  });
 }
 
 function initArchitectureDiagram() {
@@ -375,61 +405,6 @@ function initPolicyViewer() {
   selectRun();
 }
 
-function renderTokenizerVerification() {
-  const target = $("#tokenizer-verification");
-  const tokenizer = data.meta?.tokenizer;
-  if (!target || !tokenizer) return;
-  target.innerHTML = `<strong>Tokenizer used by this viewer:</strong> ${escapeHtml(tokenizer.name)} · ${escapeHtml(tokenizer.class)} · ${Number(tokenizer.vocab_size).toLocaleString()} vocabulary entries. Hugging Face reuses the <code>Qwen2TokenizerFast</code> implementation class for this Qwen3.5 tokenizer; that class name does not mean a Qwen2 vocabulary was substituted.`;
-}
-
-function initTokenViewer() {
-  const run = $("#token-run");
-  const exampleSelect = $("#token-example");
-  const conditionSelect = $("#token-condition");
-  const tooltip = $("#token-tooltip");
-  const renderExampleOptions = () => {
-    const examples = data.runs[run.value].explorer;
-    exampleSelect.innerHTML = examples.map((example, index) => `<option value="${index}">${index + 1}. Q${example.quartile}: ${escapeHtml(example.target_text.slice(0, 55).replace(/\\s+/g, " "))}</option>`).join("");
-    renderConditions();
-  };
-  const renderConditions = () => {
-    const example = data.runs[run.value].explorer[Number(exampleSelect.value || 0)];
-    if (!example) return;
-    conditionSelect.innerHTML = Object.keys(example.conditions).map((condition) => `<option>${escapeHtml(condition)}</option>`).join("");
-    conditionSelect.value = Object.keys(example.conditions).includes("Learned redundancy") ? "Learned redundancy" : Object.keys(example.conditions).at(-1);
-    render();
-  };
-  const render = () => {
-    const example = data.runs[run.value].explorer[Number(exampleSelect.value || 0)];
-    if (!example) return;
-    const condition = example.conditions[conditionSelect.value];
-    $("#token-redundancy").textContent = condition.redundancy_text || "No redundancy.";
-    $("#token-target").textContent = example.target_text;
-    $("#token-reconstruction").textContent = condition.reconstruction_text || "No free reconstruction.";
-    $("#token-viewer").innerHTML = example.tokens.map((token, index) => {
-      const delta = Number(condition.token_deltas[index] || 0);
-      const cls = delta > .02 ? "helped" : delta < -.02 ? "hurt" : "";
-      const covered = condition.surface_coverage[index] ? " covered" : "";
-      return `<span class="token ${cls}${covered}" data-index="${index}">${escapeHtml(token.text).replace(/ /g, "·") || "∅"}</span>`;
-    }).join("");
-    $$(".token", $("#token-viewer")).forEach((node) => {
-      node.addEventListener("mousemove", (event) => {
-        const index = Number(node.dataset.index);
-        const token = example.tokens[index];
-        tooltip.innerHTML = `<strong>${escapeHtml(token.text).replace(/ /g, "·") || "empty token"}</strong><br>ID ${token.id}<br>Δ log p ${number(condition.token_deltas[index], 4, true)}<br>with log p ${number(condition.with_logprobs[index], 4)}<br>top-1 ${escapeHtml(condition.top1_text[index] || "N/A")}<br>${condition.surface_coverage[index] ? "recognizably covered" : "surface-uncovered"}`;
-        tooltip.classList.add("visible");
-        tooltip.style.left = `${Math.min(innerWidth - 315, event.clientX + 14)}px`;
-        tooltip.style.top = `${Math.min(innerHeight - 180, event.clientY + 14)}px`;
-      });
-      node.addEventListener("mouseleave", () => tooltip.classList.remove("visible"));
-    });
-  };
-  run.addEventListener("change", renderExampleOptions);
-  exampleSelect.addEventListener("change", renderConditions);
-  conditionSelect.addEventListener("change", render);
-  renderExampleOptions();
-}
-
 async function main() {
   const response = await fetch("data/results.json", { cache: "no-store" });
   if (!response.ok) throw new Error(`Could not load results (${response.status})`);
@@ -439,11 +414,10 @@ async function main() {
   renderFinalTables();
   renderFinalPlots();
   renderFactorialSummary();
+  renderAnecdotes();
   initArchitectureDiagram();
   initRewardExplorer();
   initPolicyViewer();
-  renderTokenizerVerification();
-  initTokenViewer();
 }
 
 main().catch((error) => {
